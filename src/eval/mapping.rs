@@ -676,7 +676,7 @@ pub(super) fn mapping_source() -> ObjectSource {
     }
 }
 
-/// Whether `ty` is `Mapping`, `Mapping<K, V>` or a nullable one.
+/// Whether `ty` is `Mapping`, `Mapping<K, V>`, or a nullable or constrained one.
 fn is_mapping_type(ty: &crate::parser::TypeExpr) -> bool {
     use crate::parser::TypeExpr;
     match ty {
@@ -684,6 +684,10 @@ fn is_mapping_type(ty: &crate::parser::TypeExpr) -> bool {
             name.trim_start_matches('*').trim_end_matches('?') == "Mapping"
         }
         TypeExpr::Nullable(inner) => is_mapping_type(inner),
+        TypeExpr::Constrained(base, _, _) => {
+            let base = base.trim_start_matches('*').trim_end_matches('?');
+            base == "Mapping" || base.starts_with("Mapping<")
+        }
         _ => false,
     }
 }
@@ -700,6 +704,9 @@ pub(super) fn mapping_value_type_names(type_ann: &crate::parser::TypeExpr) -> Ve
         }
         TypeExpr::Nullable(inner) => return mapping_value_type_names(inner),
         TypeExpr::Constrained(base, _, _) => {
+            if let Ok(parsed) = crate::parser::parse_type_name(base.trim_start_matches('*')) {
+                return mapping_value_type_names(&parsed);
+            }
             if let Some(value_type) = mapping_value_type_from_name(base) {
                 names.push(value_type);
             }

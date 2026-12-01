@@ -324,7 +324,27 @@ impl Evaluator {
             // `foo { ... }` — object body amendment.
             // If the property already has a value in scope (e.g., from a base class),
             // amend that value so its ObjectSource (type info, default template) is preserved.
-            if let Some(Value::Object(existing_map, Some(src))) = amendment_base {
+            // If a typed property holds no value (e.g., evaluated again after its
+            // default failed a constraint), synthesize its class or Mapping default
+            // so the body amends that default instead of falling back to `Dynamic`.
+            let mut synthesized_default = None;
+            if amendment_base.is_none()
+                && let Some(ty) = &prop.type_ann
+                && let Some(mut default) = type_default_value(ty, scope)
+            {
+                apply_mapping_type_annotation(&mut default, Some(ty), scope);
+                if matches!(
+                    &default,
+                    Value::Object(_, Some(source))
+                        if (source.type_name.is_some()
+                            && matches!(source.kind, ObjectKind::Object | ObjectKind::Class))
+                            || source.kind == ObjectKind::Mapping
+                ) {
+                    synthesized_default = Some(default);
+                }
+            }
+            let object_base = amendment_base.or(synthesized_default.as_ref());
+            if let Some(Value::Object(existing_map, Some(src))) = object_base {
                 if !src.mapping_value_types.is_empty() {
                     // Mapping ObjectSource entries are mapping body entries such as
                     // `default` and dynamic keys. Rebuild the entry map with the
@@ -388,19 +408,6 @@ impl Evaluator {
                     scope,
                     depth,
                 )?));
-            }
-            // A body amending a property of a class type that holds no value
-            // (one evaluated again after it failed) amends the class's
-            // default, as it does when the value is there, not a `Dynamic`.
-            if amendment_base.is_none()
-                && let Some(ty) = &prop.type_ann
-                && let Some(Value::Object(map, Some(source))) = type_default_value(ty, scope)
-                && source.type_name.is_some()
-                && matches!(source.kind, ObjectKind::Object | ObjectKind::Class)
-            {
-                return Ok(Some(
-                    self.eval_amended_object(&map, &source, body, scope, depth)?,
-                ));
             }
             let mut body_scope = scope.child();
             body_scope.set("super", Value::Object(Arc::default(), None));

@@ -1919,3 +1919,105 @@ fn missing_local_amends_target_is_an_error() {
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn constrained_mapping_amended_with_typed_entry_succeeds() {
+    let dir = std::env::temp_dir().join(format!(
+        "pklr-constrained-mapping-ok-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("schema.pkl"),
+        "class Item { name: String; count: Int = 1 }\nitems: Mapping<String, Item>(!isEmpty)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("config.pkl"),
+        "amends \"schema.pkl\"\nitems {\n  [\"a\"] {\n    name = \"alpha\"\n  }\n}\n",
+    )
+    .unwrap();
+    let result = pklr::eval_to_json(&dir.join("config.pkl"));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        result.expect("evaluation failed"),
+        serde_json::json!({"items": {"a": {"name": "alpha", "count": 1}}})
+    );
+}
+
+#[test]
+fn constrained_mapping_amended_empty_fails_constraint() {
+    let dir = std::env::temp_dir().join(format!(
+        "pklr-constrained-mapping-empty-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("schema.pkl"),
+        "class Item { name: String; count: Int = 1 }\nitems: Mapping<String, Item>(!isEmpty)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("config.pkl"),
+        "amends \"schema.pkl\"\nitems {}\n",
+    )
+    .unwrap();
+    let result = pklr::eval_to_json(&dir.join("config.pkl"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let err = result.expect_err("empty amended mapping must fail !isEmpty");
+    assert!(
+        err.to_string().contains("constraint") || err.to_string().contains("isEmpty"),
+        "{err}"
+    );
+}
+
+#[test]
+fn constrained_mapping_amended_with_wrong_value_type_fails() {
+    let dir = std::env::temp_dir().join(format!(
+        "pklr-constrained-mapping-bad-type-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("schema.pkl"),
+        "class Item { name: String; count: Int = 1 }\nitems: Mapping<String, Item>(!isEmpty)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("config.pkl"),
+        "amends \"schema.pkl\"\nitems {\n  [\"a\"] = \"wrong\"\n}\n",
+    )
+    .unwrap();
+    let result = pklr::eval_to_json(&dir.join("config.pkl"));
+    let _ = std::fs::remove_dir_all(&dir);
+    result.expect_err("wrong mapping value type must fail");
+}
+
+#[test]
+fn unconstrained_type_args_constrained_mapping_amended_succeeds() {
+    let dir = std::env::temp_dir().join(format!(
+        "pklr-constrained-mapping-untyped-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("schema.pkl"),
+        "items: Mapping(!isEmpty)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("config.pkl"),
+        "amends \"schema.pkl\"\nitems {\n  [\"a\"] = 1\n}\n",
+    )
+    .unwrap();
+    let result = pklr::eval_to_json(&dir.join("config.pkl"));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        result.expect("evaluation failed"),
+        serde_json::json!({"items": {"a": 1}})
+    );
+}
